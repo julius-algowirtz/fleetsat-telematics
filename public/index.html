@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetSat Telematics</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#0a1628;color:#e2e8f0;overflow:hidden}
+#map{position:absolute;inset:0;width:100%;height:100%}
+.hud{position:absolute;top:12px;left:12px;z-index:1000;background:#0f2033ee;border:1px solid #1e3a5f;border-radius:8px;padding:12px 16px;font-size:13px}
+.hud h1{font-size:16px;color:#60a5fa;margin-bottom:4px}
+.hud p{color:#94a3b8;font-size:11px}
+.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:700;margin-top:6px}
+.badge.live{background:#065f46;color:#6ee7b7}
+.badge.off{background:#7f1d1d;color:#fca5a5}
+.controls{position:absolute;bottom:12px;left:12px;z-index:1000;display:flex;gap:8px}
+.controls button{padding:8px 16px;border:1px solid #1e3a5f;border-radius:6px;background:#0f2033ee;color:#e2e8f0;cursor:pointer;font-size:12px}
+.controls button:hover{background:#1e3a5f}
+.sim-count{position:absolute;top:12px;right:12px;z-index:1000;background:#0f2033ee;border:1px solid #1e3a5f;border-radius:8px;padding:8px 12px;font-size:11px;color:#94a3b8}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="hud">
+<h1>FleetSat Telematics</h1>
+<p>V2X Road Safety Platform — Kenya</p>
+<span class="badge" id="status">Connecting…</span>
+</div>
+<div class="sim-count" id="simCount">Simulated vehicles: 0</div>
+<div class="controls">
+<button id="btnSim">Start Simulation</button>
+<button id="btnGps">My Location</button>
+<button id="btnClear">Clear</button>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map('map').setView([-1.286389,36.817223],13);
+L.tileLayer('https://tiles.openfreemap.org/styles/liberty/{z}/{x}/{y}.png',{attribution:'© OpenFreeMap © OpenStreetMap contributors'}).addTo(map);
+const markers={};
+let simTimer=null,simVehicles=[];
+const NAIROBI_CENTER=[-1.286389,36.817223];
+const ROADS=[
+ {name:'Mombasa Road',lat:-1.3000,lng:36.8250,angle:90},
+ {name:'Waiyaki Way',lat:-1.2750,lng:36.7900,angle:0},
+ {name:'Uhuru Highway',lat:-1.2900,lng:36.8200,angle:170},
+ {name:'Thika Road',lat:-1.2600,lng:36.8400,angle:20},
+ {name:'Ngong Road',lat:-1.2950,lng:36.7800,angle:130},
+ {name:'Jogoo Road',lat:-1.2830,lng:36.8500,angle:80},
+ {name:'Kilimani',lat:-1.2920,lng:36.7750,angle:45},
+ {name:'Westlands',lat:-1.2670,lng:36.8050,angle:10}
+];
+const COLORS=['#60a5fa','#34d399','#f472b6','#fbbf24','#a78bfa','#f97316','#22d3ee','#fb7185'];
+function makeIcon(color,heading){
+ return L.divIcon({className:'',iconSize:[14,14],html:`<div style="width:14px;height:14px;transform:rotate(${heading}deg)"><svg viewBox="0 0 14 14"><polygon points="7,1 12,12 7,9 2,12" fill="${color}" stroke="#fff" stroke-width="1"/></svg></div>`});
+}
+function addVehicle(id,lat,lng,heading,color){
+ if(markers[id]){markers[id].setLatLng([lat,lng]);markers[id].setIcon(makeIcon(color,heading));}
+ else{markers[id]=L.marker([lat,lng],{icon:makeIcon(color,heading)}).addTo(map);}
+}
+function startSim(){
+ stopSim();
+ simVehicles=ROADS.map((road,i)=>{
+  const vehicles=[];
+  const count=12;
+  for(let j=0;j<count;j++){
+   vehicles.push({lat:road.lat+(Math.random()-0.5)*0.02,lng:road.lng+(Math.random()-0.5)*0.03,heading:road.angle+(Math.random()-0.5)*30,speed:20+Math.random()*40,color:COLORS[i%COLORS.length],id:`sim-${i}-${j}`});
+  }
+  return{road,vehicles};
+ });
+ let total=0;
+ simVehicles.forEach(g=>g.vehicles.forEach(v=>{addVehicle(v.id,v.lat,v.lng,v.heading,v.color);total++;}));
+ document.getElementById('simCount').textContent='Simulated vehicles: '+total;
+ simTimer=setInterval(()=>{
+  simVehicles.forEach(g=>{
+   g.vehicles.forEach(v=>{
+    const rad=(v.heading)*Math.PI/180;
+    v.lat+=Math.cos(rad)*0.0003;
+    v.lng+=Math.sin(rad)*0.0003/Math.cos(v.lat*Math.PI/180);
+    v.heading+=(Math.random()-0.5)*8;
+    addVehicle(v.id,v.lat,v.lng,v.heading,v.color);
+   });
+  });
+ },1000);
+ document.getElementById('status').textContent='Simulating';
+ document.getElementById('status').className='badge live';
+}
+function stopSim(){if(simTimer){clearInterval(simTimer);simTimer=null;}}
+document.getElementById('btnSim').onclick=startSim;
+document.getElementById('btnClear').onclick=()=>{stopSim();Object.values(markers).forEach(m=>map.removeLayer(m));for(const k in markers)delete markers[k];document.getElementById('simCount').textContent='Simulated vehicles: 0';document.getElementById('status').textContent='Idle';document.getElementById('status').className='badge off';};
+document.getElementById('btnGps').onclick=()=>{
+ navigator.geolocation.getCurrentPosition(pos=>{
+  const{latitude:lat,longitude:lng,heading,speed}=pos.coords;
+  addVehicle('me',lat,lng,heading||0,'#ffffff');
+  map.setView([lat,lng],16);
+  document.getElementById('status').textContent='GPS Active';
+  document.getElementById('status').className='badge live';
+ },()=>{alert('Location permission denied or unavailable.');},{enableHighAccuracy:true});
+};
+</script>
+</body>
+</html>
